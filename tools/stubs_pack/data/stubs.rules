@@ -1,0 +1,13 @@
+# key | kind | retval | lasterror | fidelity | note
+# key = dll!nombre (minusculas) o nombre. Los kinds que devuelven exito exigen fidelity deuda|parcial + nota.
+bink2w64.dll!*      | ptr0   |   |    | diagnostico | video opcional
+BinkOpen            | ptr0   |   |    | diagnostico |
+winhttp.dll!WinHttpOpen | ptr0 | | 12029 | diagnostico | sin red
+WSAStartup          | custom | 10091 | 0 | deuda | WSASYSNOTREADY; el juego deberia desactivar red
+socket              | ptr_m1 |   | 10093 | diagnostico |
+IsDebuggerPresent   | ok0    |   |    | parcial | correcto: no hay depurador
+CoCreateInstance    | hr_fail| 0x80040154 |  | diagnostico | REGDB_E_CLASSNOTREG
+NtQueryInformationProcess | nt_fail | | | diagnostico |
+MFStartup           | hr_fail|   |    | diagnostico |
+SetupDiGetClassDevsW| ptr_m1 |   | 120 | diagnostico |
+FatalImport         | halt   |   |    | diagnostico | parar al llamarse

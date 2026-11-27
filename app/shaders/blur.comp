@@ -1,0 +1,78 @@
+#version 450
+// blur.comp - camera motion blur, 8 taps along the velocity vector
+//
+// Placement: AFTER taa.comp, BEFORE upscale.comp, at render resolution.
+// Rationale (Task 4.3): the velocity buffer (RT3) is authored at render res, so
+// blurring here needs no velocity upscale at all - the edge-preservation
+// problem disappears - and it costs 512k pixels instead of 2.59M at 1080p.
+// Blurring before upscale also softens the 2.25x reconstruction, which hides
+// the residual TAA crawl.
+//
+// The velocity written by gbuffer.vert is an NDC delta:
+//     vel = clipCur.xy / clipCur.w - clipPrev.xy / clipPrev.w
+// To pixels:  velPx = vel * 0.5 * renderRes.
+// For static geometry the whole vector comes from camera motion, which is
+// exactly the "camera-only" blur we want: no per-object velocity cost.
+//
+// The taps are symmetric (+/-), so the total trail is 2*scale frame
+// displacements. scale = 0.25 is a 180 degree shutter, the film standard;
+// 1.0 would be a 720 degree shutter and smears a 3.5 px/frame orbit into a
+// 7 px streak. Tune with `adb shell setprop debug.phase0.blur 0.25`.
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(set = 0, binding = 0) uniform sampler2D uColor;     // TAA-resolved, render res
+layout(set = 0, binding = 1) uniform sampler2D uVelocity;  // RG16F, render res
+layout(set = 0, binding = 2, rgba16f) uniform writeonly image2D outBlur;
+
+layout(push_constant) uniform Push {
+    vec2  texel;    // 1/renderRes
+    float maxPx;    // clamp, e.g. 24 px at render res
+    float scale;    // shutter, in full-frame displacements per side:
+                    //   0.25 = 180 deg (default), 0.5 = 360, 0 = off
+} pc;
+
+const int TAPS = 8;
+
+void main() {
+    ivec2 px = ivec2(gl_GlobalInvocationID.xy);
+    ivec2 sz = imageSize(outBlur);
+    if (px.x >= sz.x || px.y >= sz.y) return;
+
+    vec2 uv = (vec2(px) + 0.5) / vec2(sz);
+
+    vec2 velNdc = texelFetch(uVelocity, px, 0).rg;
+    vec2 velPx  = velNdc * 0.5 * vec2(sz) * pc.scale;
+
+    float len = length(velPx);
+    vec3 center = texture(uColor, uv).rgb;
+
+    // Sub-pixel motion: nothing to blur, and skipping keeps static frames
+    // bit-exact so TAA history stays stable.
+    if (len < 0.5) {
+        imageStore(outBlur, px, vec4(center, 1.0));
+        return;
+    }
+
+    // Clamp the trail so a fast whip pan cannot smear the whole screen.
+    if (len > pc.maxPx) {
+        velPx *= pc.maxPx / len;
+    }
+
+    // Triangle filter, normalised. Centre tap carries the most weight so the
+    // image does not lose contrast when the camera is still-ish.
+    vec3 acc = center * 2.0;
+    float wsum = 2.0;
+
+    for (int i = 1; i <= TAPS; ++i) {
+        float t = float(i) / float(TAPS);      // 0..1 along the trail
+        float w = 1.0 - t;                     // linear falloff
+        vec2 off = velPx * t * pc.texel;
+
+        acc += texture(uColor, uv - off).rgb * w;
+        acc += texture(uColor, uv + off).rgb * w;
+        wsum += 2.0 * w;
+    }
+
+    imageStore(outBlur, px, vec4(acc / wsum, 1.0));
+}

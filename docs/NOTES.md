@@ -1,0 +1,13 @@
+# NOTES task 16 (watchdog + trace limiter)
+- Checked: gcc -std=c99 -O2 -Wall -Wextra (+ -ffreestanding -fno-builtin) 0 warnings; fnv=12d7978d500be68c, slots_used=64, fails=0; ASan/UBSan clean; nm -g exports only the 3 xr_watchdog_* and 3 xr_trace_* symbols.
+- NOT checked: clang --target=aarch64-linux-android21 (no clang here). Run it on your side.
+- Spec conflict, test A5: "1,000 ticks, repeat_min=300, hot_count 300..400" cannot happen as written. hot_count>=300 needs window>=898, so ring_size=1024, and step 5 (ticks < ring_size => return) blocks every scan before tick 1024. I kept step 5 literal. The test asserts no detection at 1000 ticks, then detection by tick 1024 (hot 341), plus a real wrap case (1100 unique ticks, then a 3-cycle).
+- Spec gap, test A2: with window 256 a 3-cycle gives hot_count 85 < repeat_min 100, so no spin with either distinct_max. The test uses ring/window 512.
+- Step 2 vs step 3: reason is kept if stop is already set (first reason wins). Literal order would let a spin stop flip to reason=1 when ticking on past the budget while hot fields stay set.
+- window==0 is treated as ring_size. ring==NULL is rejected like ring_size<64.
+- Scan is O(window) with a 512-entry stack hash table and bails out as soon as distinct > distinct_max. distinct_max is honoured up to 256; larger values behave as 256 (misses spins with 257+ distinct RIPs, never a false stop).
+- distinct_max is read at tick time, so changing the field after init works (test A2 does).
+- ticks saturates at 0xFFFFFFFF. ring_pos wraps (only used through the mask).
+- Hot fields in write() are 0 unless reason==2.
+- Trace: a never-touched slot is initialised on first use even for key 0 (window starts at the first call). slots_used = slots with used>0 or suppressed>0. If ticks goes backwards the window resets.
+- Not done: thread safety, trace output itself.

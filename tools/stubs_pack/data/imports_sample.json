@@ -1,0 +1,14 @@
+[
+ {"rva":"0x2000","dll":"bink2w64.dll","name":"BinkClose"},
+ {"rva":"0x2008","dll":"bink2w64.dll","name":"BinkOpen"},
+ {"rva":"0x2010","dll":"winhttp.dll","name":"WinHttpOpen"},
+ {"rva":"0x2018","dll":"ws2_32.dll","name":"WSAStartup"},
+ {"rva":"0x2020","dll":"ws2_32.dll","name":"socket"},
+ {"rva":"0x2028","dll":"kernel32.dll","name":"IsDebuggerPresent"},
+ {"rva":"0x2030","dll":"ole32.dll","name":"CoCreateInstance"},
+ {"rva":"0x2038","dll":"ntdll.dll","name":"NtQueryInformationProcess"},
+ {"rva":"0x2040","dll":"mfplat.dll","name":"MFStartup"},
+ {"rva":"0x2048","dll":"setupapi.dll","name":"SetupDiGetClassDevsW"},
+ {"rva":"0x2050","dll":"fake.dll","name":"FatalImport"},
+ {"rva":"0x2058","dll":"kernel32.dll","name":"CreateFileW"}
+]

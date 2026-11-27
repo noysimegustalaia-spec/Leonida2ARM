@@ -1,0 +1,145 @@
+{
+  "schema": "gpu-law/1",
+  "version": "1.0",
+  "date": "2026-11-25",
+  "mandate": "Las tres capas se usan siempre y a la vez; layers=MAIN|RDNA3|RDNA4 en todos los perfiles.",
+  "roots": {
+    "main": "vendor/gpu/main/VIctory-main",
+    "rdna3": "vendor/gpu/7900xtx/VIctory-7900XTX-main",
+    "rdna4": "vendor/gpu/belobug/VIctory-Belobug-AMD-rx9070xt"
+  },
+  "measured": {
+    "main_files": 210,
+    "main_bytes": 5435122,
+    "rdna3_files": 246,
+    "rdna3_bytes": 7557855,
+    "rdna4_files": 246,
+    "rdna4_bytes": 7568582,
+    "identical_in_all": 50,
+    "differing": 122,
+    "main_unique": 38,
+    "rdna3_unique": 0,
+    "rdna4_unique": 0,
+    "rdna4_vs_rdna3_different_files": [
+      "README.md",
+      "crates/victory-gpu/src/descriptor/host.rs",
+      "crates/victory-gpu/src/host.rs",
+      "crates/victory-gpu/src/pipeline/make.rs"
+    ]
+  },
+  "layers": [
+    {
+      "id": "main",
+      "role": "base_y_cobertura",
+      "supplies": ["FSR", "ray tracing", "shaderpack", "writeback", "FidelityFX", "pipelines"],
+      "precedence": ["cobertura", "valores_por_defecto", "fsr", "rt", "shaderpack", "writeback"]
+    },
+    {
+      "id": "rdna3",
+      "role": "rendimiento_rdna3",
+      "supplies": ["book.rs", "pool.rs", "descriptor host", "shader emit opt"],
+      "precedence": ["descriptor_bits_amd", "libro_de_rangos", "retencion_rdna3"]
+    },
+    {
+      "id": "rdna4",
+      "role": "robustez_rdna4",
+      "supplies": ["pipeline crash guard", "room_lately gate", "VRAM thresholds", "vram_keep bands"],
+      "precedence": ["memoria_bajo_presion", "caida_compilador", "reutilizacion_descriptores"]
+    }
+  ],
+  "rules": {
+    "vram_idle_for": {
+      "source": "belobug/crates/victory-gpu/src/host.rs:172-203",
+      "status": "MEDIDO",
+      "normal_ms": 5000,
+      "moderate_ms": 2500,
+      "high_ms": 1000,
+      "long_ms": 30000,
+      "kept_ms": 600000,
+      "bands_percent": [68, 75, 85],
+      "note": "keep=0 usa 5000 ms por debajo de 75%."
+    },
+    "vram_keep": {
+      "source": "belobug/crates/victory-gpu/src/host.rs:146-168",
+      "status": "MEDIDO",
+      "idle_ms": 5000,
+      "short_ms": 1500,
+      "kept_ms": 600000,
+      "bands_percent": [82, 90, 78, 80],
+      "note": "division entera budget/100*percent, orden de Rust."
+    },
+    "ram_idle": {
+      "source": "main/crates/victory-gpu/src/host.rs:156+; belobug/crates/victory-gpu/src/host.rs:376+",
+      "status": "MEDIDO",
+      "normal_ms": 10000,
+      "moderate_ms": 5000,
+      "low_ms": 2000,
+      "bands_gib": [4, 2]
+    },
+    "texture_room": {
+      "source": "belobug/crates/victory-gpu/src/resource.rs:1660-1760",
+      "status": "MEDIDO",
+      "floor_max_bytes": 2147483648,
+      "floor_divisor": 4,
+      "without_budget_bytes": 4294967296,
+      "percent_default": 90,
+      "percent_clamp": [50, 97],
+      "targets_room_default_bytes": 3221225472,
+      "targets_room_max_bytes": 8589934592,
+      "lately_ms": 100
+    },
+    "keep_shown": {
+      "source": "belobug/crates/victory-gpu/src/descriptor/host.rs:2144,3044,4171",
+      "status": "MEDIDO",
+      "same": true,
+      "moved_or_sized_min": 1,
+      "other_min": 2,
+      "none": false,
+      "gate": "Same || (room_lately() && kin.kept(keep_shown()))",
+      "default": 1
+    },
+    "pipeline_guard": {
+      "source": "belobug/crates/victory-gpu/src/pipeline/make.rs:103-320",
+      "status": "MEDIDO",
+      "max_slots": 128,
+      "exception_code": 3221225477,
+      "fault_addr_limit": 65536,
+      "blacklist_file": "warm-bad.txt",
+      "on_crash": ["mark_key", "skip", "log_rip_addr", "respawn_worker"]
+    },
+    "book": {
+      "source": "7900xtx/crates/victory-gpu/src/book.rs:33-37",
+      "status": "MEDIDO",
+      "gone_entries": 400000,
+      "longest_bytes": 2147483648,
+      "long_bytes": 67108864,
+      "note": "GONE son entradas, no microsegundos."
+    }
+  },
+  "profiles": [
+    {"id": "AMD_RDNA3", "vendor": 4098, "devices": "Navi 3x", "status": "PROPUESTO"},
+    {"id": "AMD_RDNA4", "vendor": 4098, "devices": "Navi 4x", "status": "PROPUESTO"},
+    {"id": "AMD_OTHER", "vendor": 4098, "devices": "*", "status": "PROPUESTO"},
+    {"id": "ADRENO", "vendor": 20803, "devices": "*", "status": "PROPUESTO"},
+    {"id": "GENERIC", "vendor": "*", "devices": "*", "status": "PROPUESTO"},
+    {"id": "UNKNOWN", "vendor": 0, "devices": "*", "status": "PROPUESTO"}
+  ],
+  "integration": {
+    "module": "vendor/gpu/gpu_law.c",
+    "header": "vendor/gpu/gpu_law.h",
+    "tests": "vendor/gpu/gpu_law_test.c",
+    "backend_hook": "build/d3d12/proxy.c:px_init",
+    "env_hook": "px_gpu_law_env",
+    "plan_getter": "px_gpu_law",
+    "log_marker": "gpu-law:",
+    "status": "MEDIDO"
+  },
+  "acceptance": {
+    "gcc_werror": "PENDIENTE",
+    "clang_aarch64": "PENDIENTE",
+    "vectors": "PENDIENTE",
+    "boot_log_line": "PENDIENTE",
+    "adreno_runtime": "PENDIENTE",
+    "guard_runtime": "PENDIENTE"
+  }
+}

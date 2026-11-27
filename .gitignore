@@ -1,0 +1,53 @@
+# Build outputs
+build/
+app/build/
+dist/
+*.o
+*.obj
+*.a
+*.so
+*.dll
+*.lib
+*.pdb
+*.exe
+*.apk
+*.spv
+
+# Generated shader header: run app/shaders/build_shaders.ps1
+app/src/spirv_shaders.h
+
+# Game data and packaged content: never commit
+*.bin
+*.img
+*.rpf
+*.ttpf
+*.xvd
+*.dxbc
+*.zip
+*.7z
+*.bundle
+
+# Generated translation units
+recomp*.c
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Rust
+target/
+bin/
+obj/
+
+# IDE / OS
+.vs/
+.vscode/
+.idea/
+*.user
+Thumbs.db
+.DS_Store
+
+# Logs
+*.log

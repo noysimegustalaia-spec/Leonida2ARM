@@ -1,0 +1,251 @@
+#version 450
+// upscale.comp - 1067x480 -> 2400x1080, then ACES + sRGB encode.
+//
+// Two filters, selected per frame by pc.mode:
+//   mode 1 (default): FSR 1 EASU, a direct port of FsrEasuF from AMD
+//                     FidelityFX FSR1 (ffx_fsr1.h, MIT). 12-tap directional
+//                     kernel with a 4-lobe window and min/max deringing.
+//   mode 0:           Catmull-Rom 9-tap, kept as the A/B fallback
+//                     (adb shell setprop debug.phase0.fsr 0).
+//
+// Tonemapping lives here rather than in present.frag because FSR1 RCAS must
+// run on display-referred values (AMD's integration contract): EASU samples
+// the linear HDR image, then ACES + sRGB is applied once per output pixel, and
+// present.frag only sharpens. Doing it the other way round would need five
+// tonemaps per pixel in present (one per RCAS tap).
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(set = 0, binding = 0) uniform sampler2D uSrc;
+layout(set = 0, binding = 1, rgba16f) uniform writeonly image2D outDst;
+
+layout(push_constant) uniform Push {
+    vec2 srcSize;
+    vec2 dstSize;
+    vec4 mode;     // mode.x: 0 = Catmull-Rom, 1 = FSR1 EASU
+} pc;
+
+// ---------------------------------------------------------------- tonemap --
+vec3 aces(vec3 x) {
+    return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14),
+                 0.0, 1.0);
+}
+
+vec3 toSRGB(vec3 c) {
+    return mix(c * 12.92,
+               1.055 * pow(max(c, vec3(0.0)), vec3(1.0 / 2.4)) - 0.055,
+               step(vec3(0.0031308), c));
+}
+
+// ------------------------------------------------------- Catmull-Rom (A/B) --
+vec3 catmullRom(sampler2D tex, vec2 uv, vec2 texSize) {
+    vec2 coord = uv * texSize - 0.5;
+    vec2 f = fract(coord);
+    vec2 i = floor(coord);
+
+    vec2 w0 = f * (-0.5 + f * (1.0 - 0.5 * f));
+    vec2 w1 = 1.0 + f * f * (-2.5 + 1.5 * f);
+    vec2 w2 = f * (0.5 + f * (2.0 - 1.5 * f));
+    vec2 w3 = f * f * (-0.5 + 0.5 * f);
+
+    vec2 w12 = w1 + w2;
+    // The four Catmull-Rom samples sit at texel indices i-1, i, i+1, i+2.
+    // Normalized UV for texel index j is (j + 0.5) / N, so the outer taps
+    // are (i - 0.5) and (i + 2.5) - not (i + 1.5), which would sample i+1
+    // twice and make the kernel asymmetric.
+    vec2 tc0  = (i - 0.5) / texSize;
+    vec2 tc3  = (i + 2.5) / texSize;
+    vec2 tc12 = (i + 0.5 + w2 / max(w12, vec2(1e-5))) / texSize;
+
+    vec3 c0 = texture(tex, vec2(tc0.x,  tc0.y )).rgb;
+    vec3 c1 = texture(tex, vec2(tc12.x, tc0.y )).rgb;
+    vec3 c2 = texture(tex, vec2(tc3.x,  tc0.y )).rgb;
+    vec3 c3 = texture(tex, vec2(tc0.x,  tc12.y)).rgb;
+    vec3 c4 = texture(tex, vec2(tc12.x, tc12.y)).rgb;
+    vec3 c5 = texture(tex, vec2(tc3.x,  tc12.y)).rgb;
+    vec3 c6 = texture(tex, vec2(tc0.x,  tc3.y )).rgb;
+    vec3 c7 = texture(tex, vec2(tc12.x, tc3.y )).rgb;
+    vec3 c8 = texture(tex, vec2(tc3.x,  tc3.y )).rgb;
+
+    vec3 r0 = c0 * w0.x + c1 * w12.x + c2 * w3.x;
+    vec3 r1 = c3 * w0.x + c4 * w12.x + c5 * w3.x;
+    vec3 r2 = c6 * w0.x + c7 * w12.x + c8 * w3.x;
+
+    return r0 * w0.y + r1 * w12.y + r2 * w3.y;
+}
+
+// ------------------------------------------------------------- FSR1 EASU --
+// Port of FsrEasuTapF / FsrEasuSetF / FsrEasuF (ffx_fsr1.h).
+// Copyright (c) 2022 Advanced Micro Devices, Inc. MIT license; see NOTICE
+// for the full text. The original is AMD's ffx_fsr1.h.
+//
+// The 12-tap kernel and the 4x4 gather layout are kept exactly as published:
+//
+//       b c
+//     e f g h
+//     i j k l
+//       n o
+//
+// textureGather returns (x0,y1) (x1,y1) (x0,y0) (x1,y0), which is why p0
+// gathers "b c" and p1/p2 gather the two middle rows.
+void easuTap(inout vec3 aC, inout float aW, vec2 off, vec2 dir, vec2 len,
+             float lob, float clp, vec3 c) {
+    // Rotate the offset into the gradient direction, then stretch.
+    vec2 v;
+    v.x = off.x * dir.x + off.y * dir.y;
+    v.y = off.x * (-dir.y) + off.y * dir.x;
+    v *= len;
+
+    float d2 = min(dot(v, v), clp);
+
+    // Approximation of lanczos2 without sin() or sqrt():
+    //   (25/16 * (2/5 * x^2 - 1)^2 - (25/16 - 1)) * (1/4 * x^2 - 1)^2
+    float wB = (2.0 / 5.0) * d2 - 1.0;
+    float wA = lob * d2 - 1.0;
+    wB *= wB;
+    wA *= wA;
+    wB = (25.0 / 16.0) * wB - (25.0 / 16.0 - 1.0);
+    float w = wB * wA;
+
+    aC += c * w;
+    aW += w;
+}
+
+// Accumulate one of the four bilinear corner sets. The reference branches on
+// compile-time predicates; here the bilinear weight is passed in and zero
+// corners are skipped. A zero weight cannot contribute, so the result is the
+// same and there is no branch divergence inside a wave.
+void easuSet(inout vec2 dir, inout float len, float w,
+             float lA, float lB, float lC, float lD, float lE) {
+    if (w <= 0.0) return;
+
+    // Horizontal gradient: c - b and d - c, normalised by the larger side.
+    float dc = lD - lC;
+    float cb = lC - lB;
+    float lenX = max(abs(dc), abs(cb));
+    lenX = 1.0 / max(lenX, 1e-6);
+    float dirX = lD - lB;
+    dir.x += dirX * w;
+    lenX = clamp(abs(dirX) * lenX, 0.0, 1.0);
+    lenX *= lenX;
+    len += lenX * w;
+
+    // Vertical gradient: c - a and e - c.
+    float ec = lE - lC;
+    float ca = lC - lA;
+    float lenY = max(abs(ec), abs(ca));
+    lenY = 1.0 / max(lenY, 1e-6);
+    float dirY = lE - lA;
+    dir.y += dirY * w;
+    lenY = clamp(abs(dirY) * lenY, 0.0, 1.0);
+    lenY *= lenY;
+    len += lenY * w;
+}
+
+vec3 easu(vec2 ip) {
+    vec2 src = pc.srcSize;
+    vec2 dst = pc.dstSize;
+
+    // Output pixel centre -> source pixel position. This is FsrEasuCon():
+    //   con0 = (src/dst, 0.5*src/dst - 0.5)
+    vec2 scale = src / dst;
+    vec2 pp = ip * scale + 0.5 * scale - 0.5;
+    vec2 fp = floor(pp);
+    pp -= fp;
+
+    // Gather centres. p0 is the b/c pair one row above F.
+    vec2 p0 = (fp + vec2(1.0, -1.0)) / src;
+    vec2 p1 = p0 + vec2(-1.0, 2.0) / src;
+    vec2 p2 = p0 + vec2( 1.0, 2.0) / src;
+    vec2 p3 = p0 + vec2( 0.0, 4.0) / src;
+
+    vec4 bczzR = textureGather(uSrc, p0, 0);
+    vec4 bczzG = textureGather(uSrc, p0, 1);
+    vec4 bczzB = textureGather(uSrc, p0, 2);
+    vec4 ijfeR = textureGather(uSrc, p1, 0);
+    vec4 ijfeG = textureGather(uSrc, p1, 1);
+    vec4 ijfeB = textureGather(uSrc, p1, 2);
+    vec4 klhgR = textureGather(uSrc, p2, 0);
+    vec4 klhgG = textureGather(uSrc, p2, 1);
+    vec4 klhgB = textureGather(uSrc, p2, 2);
+    vec4 zzonR = textureGather(uSrc, p3, 0);
+    vec4 zzonG = textureGather(uSrc, p3, 1);
+    vec4 zzonB = textureGather(uSrc, p3, 2);
+
+    // Luma times 2: cheap, and only the ratios matter for the direction.
+    vec4 bczzL = bczzB * 0.5 + (bczzR * 0.5 + bczzG);
+    vec4 ijfeL = ijfeB * 0.5 + (ijfeR * 0.5 + ijfeG);
+    vec4 klhgL = klhgB * 0.5 + (klhgR * 0.5 + klhgG);
+    vec4 zzonL = zzonB * 0.5 + (zzonR * 0.5 + zzonG);
+
+    float bL = bczzL.x, cL = bczzL.y;
+    float iL = ijfeL.x, jL = ijfeL.y, fL = ijfeL.z, eL = ijfeL.w;
+    float kL = klhgL.x, lL = klhgL.y, hL = klhgL.z, gL = klhgL.w;
+    float oL = zzonL.z, nL = zzonL.w;
+
+    // Four bilinear corners of F, each contributing its own + gradient.
+    vec2 dir = vec2(0.0);
+    float len = 0.0;
+    easuSet(dir, len, (1.0 - pp.x) * (1.0 - pp.y), bL, eL, fL, gL, jL);
+    easuSet(dir, len, pp.x * (1.0 - pp.y),          cL, fL, gL, hL, kL);
+    easuSet(dir, len, (1.0 - pp.x) * pp.y,          fL, iL, jL, kL, nL);
+    easuSet(dir, len, pp.x * pp.y,                  gL, jL, kL, lL, oL);
+
+    // Normalise, with the reference's near-zero cleanup.
+    vec2 dir2 = dir * dir;
+    float dirR = dir2.x + dir2.y;
+    bool zro = dirR < (1.0 / 32768.0);
+    dirR = inversesqrt(max(dirR, 1e-12));
+    dirR = zro ? 1.0 : dirR;
+    dir.x = zro ? 1.0 : dir.x;
+    dir *= dirR;
+
+    // {0..2} -> {0..1}, shaped with a square.
+    len *= 0.5;
+    len *= len;
+
+    // Stretch the kernel to sqrt(2) on diagonals.
+    float stretch = (dir.x * dir.x + dir.y * dir.y) /
+                    max(abs(dir.x), abs(dir.y));
+    vec2 len2 = vec2(1.0 + (stretch - 1.0) * len, 1.0 - 0.5 * len);
+
+    // Window moves from +/-sqrt(2) to slightly past 2.0 on edges.
+    float lob = 0.5 + ((1.0 / 4.0 - 0.04) - 0.5) * len;
+    float clp = 1.0 / lob;
+
+    // The four nearest texels, for deringing.
+    vec3 f = vec3(ijfeR.z, ijfeG.z, ijfeB.z);
+    vec3 g = vec3(klhgR.w, klhgG.w, klhgB.w);
+    vec3 j = vec3(ijfeR.y, ijfeG.y, ijfeB.y);
+    vec3 k = vec3(klhgR.x, klhgG.x, klhgB.x);
+    vec3 min4 = min(min(min(f, g), j), k);
+    vec3 max4 = max(max(max(f, g), j), k);
+
+    vec3 aC = vec3(0.0);
+    float aW = 0.0;
+    easuTap(aC, aW, vec2( 0.0, -1.0) - pp, dir, len2, lob, clp, vec3(bczzR.x, bczzG.x, bczzB.x)); // b
+    easuTap(aC, aW, vec2( 1.0, -1.0) - pp, dir, len2, lob, clp, vec3(bczzR.y, bczzG.y, bczzB.y)); // c
+    easuTap(aC, aW, vec2(-1.0,  1.0) - pp, dir, len2, lob, clp, vec3(ijfeR.x, ijfeG.x, ijfeB.x)); // i
+    easuTap(aC, aW, vec2( 0.0,  1.0) - pp, dir, len2, lob, clp, vec3(ijfeR.y, ijfeG.y, ijfeB.y)); // j
+    easuTap(aC, aW, vec2( 0.0,  0.0) - pp, dir, len2, lob, clp, vec3(ijfeR.z, ijfeG.z, ijfeB.z)); // f
+    easuTap(aC, aW, vec2(-1.0,  0.0) - pp, dir, len2, lob, clp, vec3(ijfeR.w, ijfeG.w, ijfeB.w)); // e
+    easuTap(aC, aW, vec2( 1.0,  1.0) - pp, dir, len2, lob, clp, vec3(klhgR.x, klhgG.x, klhgB.x)); // k
+    easuTap(aC, aW, vec2( 2.0,  1.0) - pp, dir, len2, lob, clp, vec3(klhgR.y, klhgG.y, klhgB.y)); // l
+    easuTap(aC, aW, vec2( 2.0,  0.0) - pp, dir, len2, lob, clp, vec3(klhgR.z, klhgG.z, klhgB.z)); // h
+    easuTap(aC, aW, vec2( 1.0,  0.0) - pp, dir, len2, lob, clp, vec3(klhgR.w, klhgG.w, klhgB.w)); // g
+    easuTap(aC, aW, vec2( 1.0,  2.0) - pp, dir, len2, lob, clp, vec3(zzonR.z, zzonG.z, zzonB.z)); // o
+    easuTap(aC, aW, vec2( 0.0,  2.0) - pp, dir, len2, lob, clp, vec3(zzonR.w, zzonG.w, zzonB.w)); // n
+
+    return min(max4, max(min4, aC / max(aW, 1e-6)));
+}
+
+void main() {
+    ivec2 px = ivec2(gl_GlobalInvocationID.xy);
+    ivec2 sz = imageSize(outDst);
+    if (px.x >= sz.x || px.y >= sz.y) return;
+
+    vec2 uv = (vec2(px) + 0.5) / pc.dstSize;
+    vec3 c = (pc.mode.x == 1.0) ? easu(vec2(px))
+                                : catmullRom(uSrc, uv, pc.srcSize);
+
+    imageStore(outDst, px, vec4(toSRGB(aces(max(c, vec3(0.0)))), 1.0));
+}

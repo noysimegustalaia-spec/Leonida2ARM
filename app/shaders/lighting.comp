@@ -1,0 +1,247 @@
+#version 450
+// lighting.comp - Phase 0 deferred lighting
+// NOTE: compute shaders cannot use input attachments. The G-buffer is sampled
+// with texelFetch, so all 5 colour attachments must be STORE_OP_STORE.
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(set = 0, binding = 0) uniform sampler2D gAlbedo;
+layout(set = 0, binding = 1) uniform sampler2D gNormal;
+layout(set = 0, binding = 2) uniform sampler2D gMetal;
+layout(set = 0, binding = 3) uniform sampler2D gEmissive;
+layout(set = 0, binding = 4) uniform sampler2D gDepth;
+layout(set = 0, binding = 5) uniform sampler2D uShadow;   // 2048x1024 atlas
+
+layout(set = 0, binding = 6) uniform LightUBO {
+    mat4 invViewProj;
+    mat4 shadowVP[2];
+    vec4 camPos;
+    vec4 cascadeSplit;      // x = near->mid, y = mid->far
+    vec4 dirDir;            // xyz direction (towards light), w = intensity
+    vec4 dirColor;
+    vec4 pointPos[8];       // xyz, w = radius
+    vec4 pointColor[8];     // rgb, w = intensity
+    uvec4 counts;           // x = point count
+    vec4 params;            // x = shadow texel, y = shadow strength
+} u;
+
+layout(set = 0, binding = 7, rgba16f) uniform writeonly image2D outHDR;
+
+// ---------------- BRDF ----------------
+const float PI = 3.14159265359;
+
+float D_GGX(float NoH, float a) {
+    float a2 = a * a;
+    float d  = NoH * NoH * (a2 - 1.0) + 1.0;
+    return a2 / (PI * d * d + 1e-7);
+}
+
+float V_Smith(float NoV, float NoL, float a) {
+    float a2 = a * a;
+    float gv = NoL * sqrt(NoV * NoV * (1.0 - a2) + a2);
+    float gl = NoV * sqrt(NoL * NoL * (1.0 - a2) + a2);
+    return 0.5 / (gv + gl + 1e-5);
+}
+
+vec3 F_Schlick(vec3 f0, float VoH) {
+    return f0 + (1.0 - f0) * pow(1.0 - VoH, 5.0);
+}
+
+vec2 octDecode(vec2 e) {
+    e = e * 2.0 - 1.0;
+    vec3 n = vec3(e, 1.0 - abs(e.x) - abs(e.y));
+    if (n.z < 0.0) {
+        n.xy = (1.0 - abs(n.yx)) * vec2(n.x >= 0.0 ? 1.0 : -1.0,
+                                          n.y >= 0.0 ? 1.0 : -1.0);
+    }
+    return normalize(n).xy;
+}
+
+vec3 octDecode3(vec2 e) {
+    e = e * 2.0 - 1.0;
+    vec3 n = vec3(e, 1.0 - abs(e.x) - abs(e.y));
+    if (n.z < 0.0) {
+        n.xy = (1.0 - abs(n.yx)) * vec2(n.x >= 0.0 ? 1.0 : -1.0,
+                                          n.y >= 0.0 ? 1.0 : -1.0);
+    }
+    return normalize(n);
+}
+
+// ---------------- shadow ----------------
+float sampleShadow(vec3 world, float viewDepth, float NoL) {
+    int casc = viewDepth < u.cascadeSplit.x ? 0 : 1;
+    vec4 clip = u.shadowVP[casc] * vec4(world, 1.0);
+    vec3 ndc  = clip.xyz / clip.w;
+    vec2 uv   = ndc.xy * 0.5 + 0.5;
+    if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) return 1.0;
+    float lo  = float(casc) * 0.5;              // atlas: cascade 0 left, 1 right
+    float hi  = lo + 0.5;
+    uv.x = uv.x * 0.5 + lo;
+    // A point nearer to the light than the cascade's near plane is outside the
+    // box; sampling there would read the wrong depth and shade it as lit.
+    if (ndc.z < 0.0 || ndc.z > 1.0) return 1.0;
+
+    float bias = max(0.0015 * (1.0 - NoL), 0.0004);
+    // The atlas is two 1024x1024 tiles side by side (2048x1024). A scalar
+    // 1/1024 offset is two tile texels in X but only one in Y, so the PCF
+    // kernel would be anisotropic and blur shadow edges twice as much
+    // horizontally. st is one tile texel in both axes.
+    float t = u.params.x;
+    vec2  st = vec2(t * 0.5, t);
+    // The tiles share an atlas with no border, so a tap that steps past a tile
+    // edge would read the *other* cascade's depth. Clamp the taps to this
+    // cascade's half of the atlas.
+    vec2 a = vec2(clamp(uv.x - st.x, lo, hi), clamp(uv.y - st.y, 0.0, 1.0));
+    vec2 b = vec2(clamp(uv.x + st.x, lo, hi), clamp(uv.y + st.y, 0.0, 1.0));
+    float s = 0.0;
+    s += step(ndc.z - bias, texture(uShadow, vec2(a.x, a.y)).r);
+    s += step(ndc.z - bias, texture(uShadow, vec2(b.x, a.y)).r);
+    s += step(ndc.z - bias, texture(uShadow, vec2(a.x, b.y)).r);
+    s += step(ndc.z - bias, texture(uShadow, vec2(b.x, b.y)).r);
+    return mix(1.0, s * 0.25, u.params.y);
+}
+
+// ---------------- direct light ----------------
+vec3 shade(vec3 N, vec3 V, vec3 L, vec3 radiance, vec3 albedo, float rough,
+           float metal, vec3 f0, vec3 diffColor) {
+    float NoL = max(dot(N, L), 0.0);
+    if (NoL <= 0.0) return vec3(0.0);
+
+    vec3  H   = normalize(V + L);
+    float NoV = max(dot(N, V), 1e-4);
+    float NoH = max(dot(N, H), 0.0);
+    float VoH = max(dot(V, H), 0.0);
+
+    float a  = max(rough * rough, 0.002);
+    float D  = D_GGX(NoH, a);
+    float Vis = V_Smith(NoV, NoL, a);
+    vec3  F  = F_Schlick(f0, VoH);
+
+    vec3 spec = D * Vis * F;
+    vec3 kd   = (1.0 - F) * (1.0 - metal);
+    return (kd * diffColor / PI + spec) * radiance * NoL;
+}
+
+void main() {
+    ivec2 px = ivec2(gl_GlobalInvocationID.xy);
+    ivec2 sz = imageSize(outHDR);
+    if (px.x >= sz.x || px.y >= sz.y) return;
+
+    vec2 uv = (vec2(px) + 0.5) / vec2(sz);
+
+    // screen-space probe: must appear as a left->right red ramp and top->bottom
+    // green ramp. Anything else means the present path is not 1:1.
+    int dbg = int(u.params.z + 0.5);
+    if (dbg == 5) { imageStore(outHDR, px, vec4(uv.x, uv.y, 0.0, 1.0)); return; }
+    // orientation probe: RED top-left quadrant, GREEN bottom-right, rest dark.
+    if (dbg == 7) {
+        bool left = uv.x < 0.5;
+        bool top  = uv.y < 0.5;
+        vec3 c = vec3(0.02);
+        if (left && top)      c = vec3(1.0, 0.0, 0.0);
+        else if (!left && !top) c = vec3(0.0, 1.0, 0.0);
+        imageStore(outHDR, px, vec4(c, 1.0));
+        return;
+    }
+    // asymmetric rulers: red vertical bar at x in [0.10,0.20], green horizontal
+    // bar at y in [0.10,0.20], blue square at bottom-right [0.80,0.90]^2.
+    if (dbg == 8) {
+        vec3 c = vec3(0.02);
+        if (uv.x > 0.10 && uv.x < 0.20) c = vec3(1.0, 0.0, 0.0);
+        if (uv.y > 0.10 && uv.y < 0.20) c = vec3(0.0, 1.0, 0.0);
+        if (uv.x > 0.80 && uv.x < 0.90 && uv.y > 0.80 && uv.y < 0.90)
+            c = vec3(0.0, 0.0, 1.0);
+        imageStore(outHDR, px, vec4(c, 1.0));
+        return;
+    }
+
+    float depth = texelFetch(gDepth, px, 0).r;
+    vec3 sunDir = normalize(-u.dirDir.xyz);
+    vec3 zenith  = vec3(0.055, 0.19, 0.50);
+    vec3 horizon = vec3(0.68, 0.80, 0.95);
+    vec3 warm    = vec3(1.00, 0.68, 0.42);
+    if (depth >= 1.0) {
+        // Reconstruct the view ray from the inverse view-projection so the sky
+        // and the sun stay world-locked while the camera orbits.
+        vec4 farClip = vec4(uv * 2.0 - 1.0, 1.0, 1.0);
+        vec4 wp = u.invViewProj * farClip;
+        vec3 dir = normalize(wp.xyz / wp.w - u.camPos.xyz);
+        float up = clamp(dir.y, 0.0, 1.0);
+        vec3 sky = mix(horizon, zenith, pow(up, 0.42));
+        // warm band hugging the horizon
+        sky = mix(sky, warm, exp(-abs(dir.y) * 16.0) * 0.38);
+        // sun disc + two glows
+        float sd = max(dot(dir, sunDir), 0.0);
+        sky += u.dirColor.rgb * (pow(sd, 2200.0) * 14.0 +
+                                 pow(sd, 40.0) * 0.30 +
+                                 pow(sd, 4.0) * 0.05);
+        imageStore(outHDR, px, vec4(sky, 1.0));
+        return;
+    }
+
+    vec4 a = texelFetch(gAlbedo, px, 0);
+    vec4 n = texelFetch(gNormal, px, 0);
+    vec4 m = texelFetch(gMetal, px, 0);
+    vec3 e = texelFetch(gEmissive, px, 0).rgb;
+
+    vec3 albedo = a.rgb;
+    float ao    = a.a;
+    vec3 N      = octDecode3(n.xy);
+    float rough = clamp(n.z, 0.04, 1.0);
+    float metal = clamp(m.x, 0.0, 1.0);
+    // RT2 is (metallic, emissiveScale, specular), matching gbuffer.frag and
+    // MaterialGpu::params. Reading .y as specular and .z as emissive is
+    // backwards, and with every material at specular = 1.0 / emissive = 0.0
+    // it silently zeroed f0 for every dielectric: no specular at all.
+    float spec  = m.z;
+
+    vec3 f0 = mix(vec3(0.04 * spec), albedo, metal);
+    vec3 diffColor = albedo * (1.0 - metal);
+
+    if (dbg == 1) { imageStore(outHDR, px, vec4(albedo, 1.0)); return; }
+    if (dbg == 2) { imageStore(outHDR, px, vec4(N * 0.5 + 0.5, 1.0)); return; }
+    if (dbg == 3) { imageStore(outHDR, px, vec4(vec3(depth), 1.0)); return; }
+    if (dbg == 4) { imageStore(outHDR, px, vec4(rough, metal, float(n.w), 1.0)); return; }
+
+    vec4 clip = vec4(uv * 2.0 - 1.0, depth, 1.0);
+    vec4 wp   = u.invViewProj * clip;
+    vec3 world = wp.xyz / wp.w;
+
+    vec3 V = normalize(u.camPos.xyz - world);
+
+    // directional
+    vec3 L = normalize(-u.dirDir.xyz);
+    float shadow = sampleShadow(world, distance(u.camPos.xyz, world), max(dot(N, L), 0.0));
+    vec3 color = shade(N, V, L, u.dirColor.rgb * u.dirDir.w * shadow,
+                       albedo, rough, metal, f0, diffColor);
+
+    // points
+    uint pc = u.counts.x;
+    for (uint i = 0u; i < pc; ++i) {
+        vec3 toL = u.pointPos[i].xyz - world;
+        float d2 = dot(toL, toL);
+        float r  = u.pointPos[i].w;
+        if (d2 > r * r) continue;
+        float d  = sqrt(d2);
+        float att = clamp(1.0 - (d * d) / (r * r), 0.0, 1.0);
+        att *= att;
+        vec3 Lp = toL / max(d, 1e-4);
+        color += shade(N, V, Lp, u.pointColor[i].rgb * u.pointColor[i].w * att,
+                       albedo, rough, metal, f0, diffColor);
+    }
+
+    color *= ao;
+    // RT4 (gEmissive) already carries albedo * emissiveScale, so scaling again
+    // by RT2.y would square the emissive strength.
+    color += e;
+    color += albedo * 0.05 * ao;   // cheap ambient so shadowed faces are not pure black
+
+    // aerial perspective: distant terrain fades into the same warm haze the
+    // sky has at the horizon, which is what sells depth without a fog volume.
+    float dist   = distance(u.camPos.xyz, world);
+    float fogAmt = clamp(1.0 - exp(-dist * 0.00125), 0.0, 0.82);
+    vec3  fogCol = mix(horizon, warm, 0.32);
+    color = mix(color, fogCol, fogAmt);
+
+    imageStore(outHDR, px, vec4(color, 1.0));
+}

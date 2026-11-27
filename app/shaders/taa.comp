@@ -1,0 +1,92 @@
+#version 450
+// taa.comp - TAA2-lite: YCoCg neighbourhood clamp + velocity reprojection
+//
+// Depth rejection is done in LINEAR view space, not in raw depth-buffer units.
+// With znear=0.5 and zfar=2500 the depth buffer is ~0.9985 at 300 m and two
+// surfaces 360 m apart differ by less than 0.002, so a raw threshold either
+// rejects the whole world or nothing. A relative linear threshold is
+// scale-invariant and behaves the same at 2 m and at 800 m.
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(set = 0, binding = 0) uniform sampler2D uCurrent;
+layout(set = 0, binding = 1) uniform sampler2D uHistory;
+layout(set = 0, binding = 2) uniform sampler2D uVelocity;
+layout(set = 0, binding = 3) uniform sampler2D uDepth;
+
+layout(set = 0, binding = 4, rgba16f) uniform writeonly image2D outResolved;
+layout(set = 0, binding = 5, rgba16f) uniform writeonly image2D outHistory;
+
+layout(push_constant) uniform Push {
+    vec2  texel;           // 1/renderRes
+    float blend;           // 0.1 = 10% current, 90% history
+    float depthRejectRel;  // relative linear-depth threshold, e.g. 0.05
+    float znear;
+    float zfar;
+    vec2  jitterDeltaPx;   // (J_prev - J_cur) in pixels, see updateFrame()
+} pc;
+
+vec3 rgb2ycc(vec3 c) {
+    return vec3(0.25 * c.r + 0.5 * c.g + 0.25 * c.b,
+                0.5  * c.r - 0.5 * c.b,
+               -0.25 * c.r + 0.5 * c.g - 0.25 * c.b);
+}
+vec3 ycc2rgb(vec3 c) {
+    return vec3(c.x + c.y - c.z, c.x + c.z, c.x - c.y - c.z);
+}
+
+// Inverse of the standard Vulkan perspective depth mapping (depth in [0,1]).
+float linearize(float d) {
+    return (pc.znear * pc.zfar) / max(pc.zfar - d * (pc.zfar - pc.znear), 1e-6);
+}
+
+void main() {
+    ivec2 px = ivec2(gl_GlobalInvocationID.xy);
+    ivec2 sz = imageSize(outResolved);
+    if (px.x >= sz.x || px.y >= sz.y) return;
+
+    vec2 uv = (vec2(px) + 0.5) / vec2(sz);
+
+    vec3 cur = texelFetch(uCurrent, px, 0).rgb;
+
+    // 3x3 neighbourhood in YCoCg: the clamp box is what kills ghosting.
+    vec3 mn = vec3(1e9);
+    vec3 mx = vec3(-1e9);
+    for (int y = -1; y <= 1; ++y) {
+        for (int x = -1; x <= 1; ++x) {
+            ivec2 q = clamp(px + ivec2(x, y), ivec2(0), sz - 1);
+            vec3 c = rgb2ycc(texelFetch(uCurrent, q, 0).rgb);
+            mn = min(mn, c);
+            mx = max(mx, c);
+        }
+    }
+
+    // Velocity is an NDC delta -> UV delta is * 0.5. jitterDeltaPx is
+    // (J_prev - J_cur) in pixels: the history was rasterised with last
+    // frame's jitter, so the same world point is not at uv - vel*0.5 but at
+    // uv - vel*0.5 + jitterDelta. Omitting it leaves a ~0.7 px systematic
+    // misalignment, i.e. the image never gets sharper than a box blur.
+    vec2 vel = texelFetch(uVelocity, px, 0).rg;
+    vec2 uvPrev = uv - vel * 0.5 + pc.jitterDeltaPx * pc.texel;
+
+    float dCur  = texelFetch(uDepth, px, 0).r;
+    ivec2 ppx   = clamp(ivec2(uvPrev * vec2(sz)), ivec2(0), sz - 1);
+    float dPrev = texelFetch(uDepth, ppx, 0).r;
+
+    vec3 hist   = texture(uHistory, uvPrev).rgb;
+    vec3 histY  = rgb2ycc(hist);
+
+    bool offscreen = any(lessThan(uvPrev, vec2(0.0))) ||
+                     any(greaterThan(uvPrev, vec2(1.0)));
+
+    float lc = linearize(dCur);
+    float lp = linearize(dPrev);
+    bool disoccl = abs(lc - lp) > pc.depthRejectRel * lc;
+
+    vec3 clamped = ycc2rgb(clamp(histY, mn, mx));
+
+    float b = (offscreen || disoccl) ? 1.0 : pc.blend;
+    vec3 outc = mix(clamped, cur, b);
+
+    imageStore(outResolved, px, vec4(outc, 1.0));
+    imageStore(outHistory,  px, vec4(outc, 1.0));
+}
