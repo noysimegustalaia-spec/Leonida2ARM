@@ -1,5 +1,3 @@
-<img width="740" height="320" alt="logo_d" src="https://github.com/user-attachments/assets/ed98b02d-6a29-47b7-916a-de35ad30ed38" /><div align="center">
-
 # L2A · Leonida2ARM
 
 ### Recompilación estática x86-64 → C99 → ARM64
@@ -10,6 +8,9 @@
 ![Estado](https://img.shields.io/badge/estado-pausado-orange)
 ![Target](https://img.shields.io/badge/target-aarch64--android21-informational)
 ![Contenido](https://img.shields.io/badge/c%C3%B3digo%20del%20juego-ninguno-success)
+
+
+<img width="740" height="320" alt="logo_d" src="https://github.com/user-attachments/assets/ed98b02d-6a29-47b7-916a-de35ad30ed38" /><div align="center">
 
 
 > [!IMPORTANT]
