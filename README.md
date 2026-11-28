@@ -11,42 +11,6 @@
 ![Target](https://img.shields.io/badge/target-aarch64--android21-informational)
 ![Contenido](https://img.shields.io/badge/c%C3%B3digo%20del%20juego-ninguno-success)
 
-![Up<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 740 320" width="740" height="320">
-<title>L2A</title>
-<defs>
-<linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f19aa0"/><stop offset="0.55" stop-color="#fdb98a"/><stop offset="1" stop-color="#e9a6b8"/></linearGradient>
-<linearGradient id="sea" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#a77fcf"/><stop offset="1" stop-color="#5f6db8"/></linearGradient>
-<mask id="m" maskUnits="userSpaceOnUse" x="0" y="0" width="740" height="320">
-<g fill="none" stroke="#fff" stroke-width="64" stroke-linejoin="miter">
-<path d="M70 40 V250 H220"/>
-<path d="M262 95 C262 40 400 40 400 108 C400 168 292 196 262 250 H420" stroke-linejoin="round"/>
-<path d="M480 262 L565 100 L650 262"/>
-<path d="M518 200 H612" stroke-width="44"/>
-</g></mask>
-</defs>
-<g mask="url(#m)">
-<rect width="740" height="320" fill="url(#sky)"/>
-<circle cx="560" cy="150" r="70" fill="#ffd9a0" opacity="0.85"/>
-<g opacity="0.95">
-<rect x="40" y="110" width="46" height="150" fill="#c796c9"/><rect x="92" y="150" width="40" height="110" fill="#ffc9a0"/>
-<rect x="138" y="80" width="44" height="180" fill="#d7a3c6"/><rect x="188" y="135" width="50" height="125" fill="#fdd1a5"/>
-<rect x="244" y="100" width="36" height="160" fill="#b98ac9"/><rect x="286" y="150" width="48" height="110" fill="#f3b6b0"/>
-<rect x="340" y="70" width="40" height="190" fill="#c796c9"/><rect x="386" y="125" width="52" height="135" fill="#ffc9a0"/>
-<rect x="444" y="95" width="38" height="165" fill="#d7a3c6"/><rect x="488" y="140" width="46" height="120" fill="#fdd1a5"/>
-<rect x="540" y="60" width="42" height="200" fill="#b98ac9"/><rect x="588" y="120" width="50" height="140" fill="#f3b6b0"/>
-<rect x="644" y="90" width="40" height="170" fill="#c796c9"/>
-</g>
-<g stroke="#5f6db8" stroke-width="6" fill="none" stroke-linecap="round">
-<path d="M230 260 C226 220 232 190 246 165"/><path d="M520 260 C524 225 518 195 504 170"/></g>
-<g fill="#5f6db8"><ellipse cx="236" cy="160" rx="26" ry="7" transform="rotate(-25 236 160)"/><ellipse cx="256" cy="158" rx="26" ry="7" transform="rotate(25 256 158)"/><ellipse cx="246" cy="150" rx="24" ry="6"/>
-<ellipse cx="496" cy="166" rx="26" ry="7" transform="rotate(-25 496 166)"/><ellipse cx="516" cy="164" rx="26" ry="7" transform="rotate(25 516 164)"/><ellipse cx="506" cy="156" rx="24" ry="6"/></g>
-<path d="M0 262 C60 240 120 258 180 246 C250 232 320 262 400 248 C480 234 560 262 640 246 C690 238 720 250 740 252 V320 H0Z" fill="url(#sea)"/>
-</g>
-</svg>
-loading logo_d.svg…]()
-
-
-</div>
 
 > [!IMPORTANT]
 > **Este repositorio no contiene código, binarios ni datos del juego.** Solo incluye código propio, herramientas de análisis y documentación medida.
