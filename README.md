@@ -1,6 +1,8 @@
-# Phase 0 — recompilación estática x86-64 → ARM64
+# L2A — recompilación estática x86-64 → ARM64
 
-Phase 0 es un experimento de recompilación estática: traduce un ejecutable PE
+<img width="4332" height="1318" alt="Arm_logo_2025" src="https://github.com/user-attachments/assets/9b0ff335-840a-4bb5-9c15-af560f602748" />
+
+LEONIDA2ARM es un experimento de recompilación estática: traduce un ejecutable PE
 x86-64 a C99, lo compila para ARM64/Android y lo ejecuta contra un runtime
 propio. El objetivo es medir el coste y los límites de esa ruta, no producir una
 versión jugable. La documentación distingue lo medido de lo estimado y de lo
@@ -8,6 +10,8 @@ pendiente.
 
 **Aviso:** Este repositorio no contiene código, binarios ni datos del juego.
 Solo incluye código propio, herramientas de análisis y documentación medida.
+
+<img width="960" height="330" alt="pipeline" src="https://github.com/user-attachments/assets/3df8bfd8-88f4-4659-81d2-4375b15c4dfb" />
 
 ## English summary
 
@@ -17,6 +21,8 @@ The guest currently stops after 398,596 operations at a null table entry, before
 The documents preserve the measurements and the exact point where the work stopped.
 
 ## Estado
+
+<img width="960" height="300" alt="status" src="https://github.com/user-attachments/assets/e9a0bd9f-cc9d-4d30-a6e6-d1a9c3d40139" />
 
 | Área | Resultado | Etiqueta |
 |---|---|---|
@@ -76,6 +82,7 @@ ejecuta las comprobaciones de cascada; el tercero compila todo el Python. No
 necesitan teléfono, GPU ni el ejecutable.
 
 ## Dónde se paró
+<img width="960" height="360" alt="halt_chain" src="https://github.com/user-attachments/assets/dccce65e-85c2-4103-a114-6b94b0128a5a" />
 
 - El invitado termina en `ops=398.596`, `halt=1`, `fault=0`, en la entrada nula `[0xaad45e0]`.
 - No hay primer frame y el backend Vulkan no recibe ningún draw call.
