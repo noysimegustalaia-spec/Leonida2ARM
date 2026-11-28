@@ -1,50 +1,127 @@
-# Phase 0 — recompilación estática x86-64 → ARM64
+<div align="center">
 
-Phase 0 es un experimento de recompilación estática: traduce un ejecutable PE
-x86-64 a C99, lo compila para ARM64/Android y lo ejecuta contra un runtime
-propio. El objetivo es medir el coste y los límites de esa ruta, no producir una
-versión jugable. La documentación distingue lo medido de lo estimado y de lo
-pendiente.
+# L2A · Leonida2ARM
 
-**Aviso:** Este repositorio no contiene código, binarios ni datos del juego.
-Solo incluye código propio, herramientas de análisis y documentación medida.
+### Recompilación estática x86-64 → C99 → ARM64
 
-## English summary
+**Español** · [English](README.en.md)
 
-Phase 0 is a static-recompilation experiment: an x86-64 PE executable is translated to C99, built for ARM64/Android, and run against a small runtime.
-This repository contains only original code, analysis tools and measured documentation; it includes no game code, binaries or data.
-The guest currently stops after 398,596 operations at a null table entry, before any draw call.
-The documents preserve the measurements and the exact point where the work stopped.
+![Licencia](https://img.shields.io/badge/licencia-GPL--3.0--or--later-blue)
+![Estado](https://img.shields.io/badge/estado-pausado-orange)
+![Target](https://img.shields.io/badge/target-aarch64--android21-informational)
+![Contenido](https://img.shields.io/badge/c%C3%B3digo%20del%20juego-ninguno-success)
+
+<!-- Logo propio opcional: <img src="docs/img/logo.png" width="420" alt="L2A"> -->
+
+</div>
+
+> [!IMPORTANT]
+> **Este repositorio no contiene código, binarios ni datos del juego.** Solo incluye código propio, herramientas de análisis y documentación medida.
+
+**L2A** es un experimento de recompilación estática: traduce un ejecutable PE x86-64 a C99, lo compila para ARM64/Android y lo ejecuta contra un runtime propio. El objetivo es **medir el coste y los límites de esa ruta**, no producir una versión jugable. Toda la documentación distingue lo medido de lo estimado y de lo pendiente.
+
+## En 30 segundos
+
+| | |
+|---|---|
+| **Qué hay** | Traductor x86-64 → C99, runtime de invitado, herramientas de análisis, backend Vulkan parcial y un generador de stubs |
+| **Dónde se paró** | A las 398.596 operaciones, por una entrada nula en una tabla (`[0xaad45e0]`) |
+| **Qué no hay** | Primer frame, draw calls, ejecución en un teléfono real |
+| **Para quién** | Quien quiera estudiar el método, reutilizar piezas o retomar la investigación |
+| **Primer paso para retomar** | Localizar quién escribe `[0xaad45e0]` (ver [Dónde se paró](#dónde-se-paró)) |
+
+## Índice
+
+[Cómo funciona](#cómo-funciona) · [Estado](#estado) · [Qué se puede y qué no](#qué-se-puede-y-qué-no) · [Prueba rápida](#prueba-rápida-sin-el-juego) · [Cómo llegar hasta donde llegamos](#cómo-llegar-hasta-donde-llegamos-necesitas-tu-propio-ejecutable) · [Dónde se paró](#dónde-se-paró) · [Siguientes pasos](#siguientes-pasos-propuestos) · [Carpetas](#carpetas) · [Lecciones](#lecciones) · [Documentación](#documentación) · [Licencia](#licencia) · [Aviso legal](#aviso-legal)
+
+## Cómo funciona
+
+<p align="center"><img src="docs/img/pipeline.svg" width="900" alt="Pipeline de recompilación estática: ejecutable PE, análisis, traducción, compilación con el NDK y libphase0.so"></p>
+
+Un ejecutable PE x86-64 se analiza (imagen del invitado, imports, cierre de funciones), se traduce función a función a C99 y se compila con el NDK para `aarch64-linux-android21`. El resultado se enlaza con un runtime propio (`cpu_t`, memoria del invitado, HLE de imports, cosecha de destinos y watchdog). Las ejecuciones registran los destinos que faltan y los devuelven al traductor.
 
 ## Estado
+
+<p align="center"><img src="docs/img/status.svg" width="900" alt="Estado del proyecto: ISA 99,99 %, imports 22,1 %, entradas .pdata 6,27 %"></p>
 
 | Área | Resultado | Etiqueta |
 |---|---|---|
 | CPU | 28.341 funciones traducidas; 18.775 entradas `.pdata` = 6,27 % | [MEDIDO] |
 | Imports | 130/587 resueltos (22,1 %); 457 haltean | [REPORTADO] |
-| GPU | 0 draw calls; backend Vulkan inicializado | [MEDIDO] |
+| GPU | 0 draw calls; backend Vulkan inicializado, sin probar en dispositivo | [MEDIDO] |
 | Invitado | `ops=398.596`, `halt=1`, `fault=0` | [MEDIDO] |
 | Tests | 5 suites offline PASS; 2 SKIP rc=0; `stubs_pack` 16/16 | [MEDIDO] |
 
-Las cifras canónicas, sus denominadores y las etiquetas de evidencia están en
-[`docs/ESTADO.md`](docs/ESTADO.md). Si hay discrepancia, manda ese documento.
+Etiquetas: **[MEDIDO]** observado en una ejecución · **[REPORTADO]** de un informe sin revalidar · **[ESTIMADO]** cálculo con supuestos · **[PENDIENTE]** sin cerrar. Las cifras canónicas y sus denominadores están en [`docs/ESTADO.md`](docs/ESTADO.md); si hay discrepancia, manda ese documento.
 
 ## Qué se puede y qué no
 
-**Se puede**
+| ✅ Se puede | ❌ No se puede |
+|---|---|
+| Auditar el PE, extraer la imagen del invitado, los imports y el cierre de funciones | Jugar, ver un primer frame o enviar draw calls |
+| Traducir x86-64 a C99 y compilar el runtime con el NDK | Usar el traductor con otros binarios: **no está probado** |
+| Ejecutar el invitado hasta el halt y medir ops, memoria y fallos | Publicar el ejecutable, el paquete, assets, shaders DXBC o contenedores del juego |
+| Compilar la demo ARM64/Vulkan (**no se ha probado en dispositivo**) | Reproducir el halt sin una copia legal del ejecutable |
+| Ejecutar las suites offline y los tests de `stubs_pack` sin el juego | |
 
-- Auditar el PE, extraer la imagen del invitado, los imports y el cierre de funciones.
-- Traducir x86-64 a C99 y compilar el runtime con el NDK.
-- Ejecutar el invitado hasta el halt y medir ops, memoria y fallos.
-- Compilar la demo ARM64/Vulkan; **no se ha probado en dispositivo**.
-- Ejecutar las suites offline y los tests de `stubs_pack` sin el juego.
+## Prueba rápida (sin el juego)
 
-**No se puede**
+Tres comandos, desde la raíz del repositorio:
 
-- Jugar, ver un primer frame o enviar draw calls.
-- Usar el traductor con otros binarios: **no está probado**.
-- Publicar el ejecutable, el paquete, assets, shaders DXBC o contenedores del juego.
-- Reproducir el halt sin una copia legal del ejecutable y sus datos derivados.
+```powershell
+python -m pip install capstone
+python tools\analysis\test_cascade.py
+python -m compileall -q tools app
+```
+
+Instalan Capstone (lo usan las herramientas de análisis), ejecutan las comprobaciones de cascada y compilan todo el Python. No necesitan teléfono, GPU ni el ejecutable.
+
+## Cómo llegar hasta donde llegamos (necesitas tu propio ejecutable)
+
+> [!WARNING]
+> Esta receta **no se ha verificado de punta a punta desde un clon limpio**. Si un paso falla, abre un *issue* con la salida completa.
+
+**Requisitos:** el ejecutable exacto del juego (120.181.760 B), Windows 10/11 con PowerShell, Python 3.10+, Node.js y el Android NDK r28c.
+
+```powershell
+$env:GTA6_GAME_EXE = "C:\ruta\al\game.exe"
+$env:ANDROID_NDK   = "C:\ruta\android-ndk-r28c"
+python -m pip install capstone
+New-Item -ItemType Directory -Force build\recomp, build\recomp2 | Out-Null
+```
+
+| Paso | Comando | Qué genera |
+|---|---|---|
+| 1. Cierre de funciones | `python -X utf8 tools\recomp\closure.py $env:GTA6_GAME_EXE --entry 56a1ec8 -o build\recomp\entry_rvas.json` | `entry_rvas.json` |
+| 2. Censo de imports | `python -X utf8 tools\analysis\pe_imports.py $env:GTA6_GAME_EXE -o build\recomp2\imports.json` | `imports.json` (587 slots) |
+| 3. Traducir, compilar y ejecutar | `powershell -ExecutionPolicy Bypass -File tools\recomp\run_entry.ps1 -Entry 56a1ec8` | `build\run\image.bin` y el log |
+
+**Resultado esperado:** `ops=398.596`, `halt=1`, `fault=0`. Si lo ves, has llegado al mismo punto. El siguiente paso es localizar quién escribe `[0xaad45e0]` (ver [`docs/ESTADO.md`](docs/ESTADO.md)).
+
+**Opcional:** `tools\recomp\grow_harvest.ps1 -MaxIters 6` ejecuta el bucle de cosecha para crecer la cobertura. Más detalle en [`docs/PUESTA_EN_MARCHA.md`](docs/PUESTA_EN_MARCHA.md).
+
+## Dónde se paró
+
+<p align="center"><img src="docs/img/halt_chain.svg" width="900" alt="Cadena del bloqueo: 0x1e0a422 llama al getter 0x4fc99c0, que lee [0xaad45e0]=0 y provoca el halt"></p>
+
+- El invitado termina en `ops=398.596`, `halt=1`, `fault=0`, en la entrada nula `[0xaad45e0]`.
+- No hay primer frame y el backend Vulkan no recibe ningún draw call.
+- 28.341 funciones traducidas; 18.775 entradas `.pdata` cubiertas = 6,27 %.
+- 130/587 imports resueltos; 457 imports haltean.
+
+El estado completo, la causa única y los siguientes pasos están en [`docs/ESTADO.md`](docs/ESTADO.md).
+
+## Siguientes pasos (propuestos)
+
+Todos son **[PROPUESTO]**: ninguno está implementado.
+
+1. Poner una trampa de escritura sobre `[0xaad45e0]` en el harness, o instrumentar el halt para que registre el RVA.
+2. Activar el modo descubrimiento de imports (fallo tipado, registro único) para listar de una vez lo que toca el arranque.
+3. Integrar `stubs_pack` con `runtime.h` (falta el adaptador de `xr_stub_trace` y `XR_STUB_SETERR`).
+4. Verificar la reserva dispersa de memoria (`bigmem.c`) y la traza de `VirtualAlloc`.
+5. Construir la tabla de módulos para `GetModuleHandleW` / `GetProcAddress`.
+6. Medir el build `-O1` troceado y el invitado a `-O1`.
+7. Con un dispositivo: captura y reproducción de un frame ligero para medir el techo de GPU.
 
 ## Carpetas
 
@@ -58,33 +135,7 @@ Las cifras canónicas, sus denominadores y las etiquetas de evidencia están en
 | `vendor/gpu/` | modelo de ley de GPU y su test |
 | `vkcap/` | sonda y captura Vulkan |
 
-La lista completa de ficheros y los criterios de release están en
-[`docs/VERIFICACION_RELEASE.md`](docs/VERIFICACION_RELEASE.md).
-
-## Prueba rápida sin el juego
-
-Tres comandos, desde la raíz del repositorio:
-
-```powershell
-python -m pip install capstone
-python tools\analysis\test_cascade.py
-python -m compileall -q tools app
-```
-
-El primero instala Capstone, que usan las herramientas de análisis; el segundo
-ejecuta las comprobaciones de cascada; el tercero compila todo el Python. No
-necesitan teléfono, GPU ni el ejecutable.
-
-## Dónde se paró
-
-- El invitado termina en `ops=398.596`, `halt=1`, `fault=0`, en la entrada nula `[0xaad45e0]`.
-- No hay primer frame y el backend Vulkan no recibe ningún draw call.
-- 28.341 funciones traducidas; 18.775 entradas `.pdata` cubiertas = 6,27 %.
-- 130/587 imports resueltos; 457 imports haltean.
-- El siguiente paso es localizar el writer de `[0xaad45e0]` y volver a medir.
-
-El estado completo, la causa única y los siguientes pasos están en
-[`docs/ESTADO.md`](docs/ESTADO.md).
+La lista completa de ficheros y los criterios de release están en [`docs/VERIFICACION_RELEASE.md`](docs/VERIFICACION_RELEASE.md).
 
 ## Lecciones
 
@@ -96,36 +147,33 @@ El estado completo, la causa única y los siguientes pasos están en
 - **Finales de línea:** `.gitattributes` debe fijar LF/CRLF; el árbol local no basta.
 - **Cifras sin denominador:** no se mezclan ficheros, contenedores, nombres y programas.
 
+## Documentación
+
+| Documento | Contenido |
+|---|---|
+| [`docs/ESTADO.md`](docs/ESTADO.md) | Estado medido y causa del halt. **Empieza aquí.** |
+| [`docs/ARQUITECTURA.md`](docs/ARQUITECTURA.md) | Problema, pipeline y rendimiento |
+| [`docs/PUESTA_EN_MARCHA.md`](docs/PUESTA_EN_MARCHA.md) | Requisitos, tests y reproducción |
+| [`docs/RECOMPILER.md`](docs/RECOMPILER.md) | Diseño del traductor |
+| [`docs/FAQ.md`](docs/FAQ.md) · [`docs/GLOSARIO.md`](docs/GLOSARIO.md) | Preguntas frecuentes y términos |
+| [`docs/VERIFICACION_RELEASE.md`](docs/VERIFICACION_RELEASE.md) · [`docs/PUBLICACION.md`](docs/PUBLICACION.md) | Verificación y publicación |
+| [`docs/REVISION_LEGAL.md`](docs/REVISION_LEGAL.md) | Checklist legal (no es un dictamen) |
+| [`docs/handoff/README_FOR_MODEL.md`](docs/handoff/README_FOR_MODEL.md) | Traspaso a otra IA o persona |
+| [`RELEASE_NOTES.md`](RELEASE_NOTES.md) | Notas de la release |
+
 ## Licencia
 
-El código propio se distribuye bajo **GPL-3.0**, según `NOTICE`; `LICENSE`
-contiene el texto de GPLv3. Los ficheros con cabecera SPDX declaran
-`GPL-3.0-or-later`. El port de FSR 1 (EASU/RCAS) es **MIT** y las constantes de
-VIctory son **GPL-3.0**, según `NOTICE`. **REVISAR:** unificar «GPL-3.0» y
-«or later»; no se ha verificado el `LICENSE` upstream de VIctory ni la cadena
-de titularidad; queda para la revisión legal.
+El código propio se distribuye bajo **GPL-3.0** (ver `LICENSE`); los ficheros con cabecera SPDX declaran `GPL-3.0-or-later`. El port de FSR 1 (EASU/RCAS) es **MIT** y las constantes de VIctory son **GPL-3.0**, según `NOTICE`.
+
+> [!NOTE]
+> **Pendiente de revisión:** unificar «GPL-3.0» y «or later»; no se ha verificado el `LICENSE` upstream de VIctory ni la cadena de titularidad.
 
 ## Aviso legal
 
-**Este repositorio no contiene código, binarios ni datos del juego.** Solo
-incluye código propio, herramientas y documentación. Los documentos conservan
-metadatos de investigación (RVA, nombres de módulos, secuencias cortas y
-fragmentos breves de pseudocódigo), no volcados del binario. No se ha obtenido
-un dictamen legal; la publicación de esos metadatos queda pendiente de revisión.
+**Este repositorio no contiene código, binarios ni datos del juego.** Los documentos conservan metadatos de investigación (RVA, nombres de módulos, secuencias cortas y fragmentos breves de pseudocódigo), no volcados del binario. No se ha obtenido un dictamen legal; la publicación de esos metadatos queda pendiente de revisión.
 
-GTA y GTA VI son marcas de sus respectivos propietarios. Este proyecto no está
-afiliado, patrocinado ni respaldado por ellos.
+GTA y GTA VI son marcas de sus respectivos propietarios. Este proyecto no está afiliado, patrocinado ni respaldado por ellos ni por Arm Limited.
 
-## Documentación
+## Contribuir
 
-- [`docs/ESTADO.md`](docs/ESTADO.md) — estado medido y causa del halt.
-- [`docs/ARQUITECTURA.md`](docs/ARQUITECTURA.md) — problema, pipeline y rendimiento.
-- [`docs/PUESTA_EN_MARCHA.md`](docs/PUESTA_EN_MARCHA.md) — requisitos, tests y reproducción.
-- [`docs/VERIFICACION_RELEASE.md`](docs/VERIFICACION_RELEASE.md) — preflight y ficheros.
-- [`docs/FAQ.md`](docs/FAQ.md) — preguntas frecuentes.
-- [`docs/GLOSARIO.md`](docs/GLOSARIO.md) — términos.
-- [`docs/PUBLICACION.md`](docs/PUBLICACION.md) — procedimiento de publicación.
-- [`docs/REVISION_LEGAL.md`](docs/REVISION_LEGAL.md) — checklist legal.
-- [`docs/RECOMPILER.md`](docs/RECOMPILER.md) — diseño del traductor.
-- [`docs/handoff/README_FOR_MODEL.md`](docs/handoff/README_FOR_MODEL.md) — handoff.
-- [`RELEASE_NOTES.md`](RELEASE_NOTES.md) — notas de la release.
+El proyecto está pausado. Se aceptan contribuciones solo si son código propio, no incluyen datos del juego y respetan las etiquetas de evidencia ([MEDIDO], [ESTIMADO]…).

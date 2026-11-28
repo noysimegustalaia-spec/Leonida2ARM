@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 300" width="960" height="300" font-family="Segoe UI, Helvetica, Arial, sans-serif">
+<title>Estado del proyecto</title>
+<rect width="960" height="300" rx="14" fill="#ffffff" stroke="#d0d7de"/>
+<text x="24" y="38" font-size="20" font-weight="700" fill="#1f2328">Estado del proyecto (porcentajes, cada uno con su propio denominador)</text>
+<g font-size="14" fill="#1f2328">
+<text x="24" y="96">Formas ISA cubiertas</text><rect x="260" y="80" width="560" height="22" rx="5" fill="#eaeef2"/><rect x="260" y="80" width="559.9" height="22" rx="5" fill="#2da44e"/><text x="832" y="97" font-weight="700">99,99 %</text><text x="260" y="118" font-size="11" fill="#57606a">280.557 / 280.575 · [MEDIDO]</text>
+<text x="24" y="168">Imports resueltos</text><rect x="260" y="152" width="560" height="22" rx="5" fill="#eaeef2"/><rect x="260" y="152" width="123.9" height="22" rx="5" fill="#bf8700"/><text x="832" y="169" font-weight="700">22,1 %</text><text x="260" y="190" font-size="11" fill="#57606a">130 / 587 · [REPORTADO]</text>
+<text x="24" y="240">Entradas .pdata cubiertas</text><rect x="260" y="224" width="560" height="22" rx="5" fill="#eaeef2"/><rect x="260" y="224" width="35.1" height="22" rx="5" fill="#cf222e"/><text x="832" y="241" font-weight="700">6,27 %</text><text x="260" y="262" font-size="11" fill="#57606a">18.775 / 299.257 · [MEDIDO]</text>
+</g>
+<text x="24" y="290" font-size="11" fill="#57606a">Cifras canónicas y etiquetas en docs/ESTADO.md. 28.341 funciones traducidas, 0 fallos del emisor, 0 draw calls.</text>
+</svg>

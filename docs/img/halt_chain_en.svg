@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 360" width="960" height="360" font-family="Segoe UI, Helvetica, Arial, sans-serif">
+<title>Where the guest stopped</title>
+<rect width="960" height="360" rx="14" fill="#ffffff" stroke="#d0d7de"/>
+<text x="24" y="38" font-size="20" font-weight="700" fill="#1f2328">Where it stopped: a null table entry</text>
+<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#57606a"/></marker></defs>
+<g font-size="13" fill="#1f2328" text-anchor="middle">
+<rect x="24" y="70" width="270" height="80" rx="10" fill="#ddf4ff" stroke="#54aeff"/><text x="159" y="98" font-weight="700">0x1e0a422</text><text x="159" y="120">call 0x4fc99c0</text><text x="159" y="138" font-family="Consolas, monospace">rcx=0, rdx=5</text>
+<rect x="345" y="70" width="270" height="80" rx="10" fill="#fff8c5" stroke="#d4a72c"/><text x="480" y="98" font-weight="700">0x4fc99c0 · getter</text><text x="480" y="120" font-family="Consolas, monospace">table[cl].field[dl]</text><text x="480" y="138">base 0xaad45b0 · stride 72 B</text>
+<rect x="666" y="70" width="270" height="80" rx="10" fill="#ffebe9" stroke="#ff8182"/><text x="801" y="98" font-weight="700">Reads [0xaad45e0]</text><text x="801" y="120" font-family="Consolas, monospace">value = 0</text><text x="801" y="138">(also zero in the image)</text>
+</g>
+<g stroke="#57606a" stroke-width="2" fill="none" marker-end="url(#a)"><line x1="294" y1="110" x2="343" y2="110"/><line x1="615" y1="110" x2="664" y2="110"/><path d="M801 152 L801 200 L480 200 L480 224"/></g>
+<g font-size="13" fill="#1f2328" text-anchor="middle">
+<rect x="345" y="226" width="270" height="70" rx="10" fill="#ffffff" stroke="#8c959f"/><text x="480" y="252" font-weight="700">0x4fac3c0 gets rcx=0</text><text x="480" y="272">the guest ends in halt</text>
+<rect x="666" y="226" width="270" height="70" rx="10" fill="#ffebe9" stroke="#ff8182"/><text x="801" y="252" font-weight="700">halt=1 · fault=0</text><text x="801" y="272">ops=398,596</text>
+</g>
+<line x1="615" y1="261" x2="664" y2="261" stroke="#57606a" stroke-width="2" marker-end="url(#a)"/>
+<g font-size="13" fill="#1f2328"><rect x="24" y="226" width="290" height="104" rx="10" fill="#f6f8fa" stroke="#d0d7de"/><text x="38" y="250" font-weight="700">Known writers of the table</text>
+<text x="38" y="272" font-family="Consolas, monospace" font-size="12">0x5e51080 → 0xaad4568..0xaad4588</text><text x="38" y="292" font-family="Consolas, monospace" font-size="12">0x5b81180 → 0xaad4600..0xaad4660</text><text x="38" y="316" font-size="12">None writes 0xaad45e0</text></g>
+<text x="24" y="350" font-size="11" fill="#57606a">Chain measured statically [MEASURED]; the writer of entry 0 is still unlocated. See docs/ESTADO.md.</text>
+</svg>

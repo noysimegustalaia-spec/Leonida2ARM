@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 330" width="960" height="330" font-family="Segoe UI, Helvetica, Arial, sans-serif">
+<title>Static recompilation pipeline</title>
+<rect width="960" height="330" rx="14" fill="#ffffff" stroke="#d0d7de"/>
+<text x="24" y="38" font-size="20" font-weight="700" fill="#1f2328">Static recompilation pipeline x86-64 → ARM64</text>
+<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#57606a"/></marker></defs>
+<g font-size="13" fill="#1f2328" text-anchor="middle">
+<rect x="24" y="80" width="150" height="76" rx="10" fill="#ddf4ff" stroke="#54aeff"/><text x="99" y="108" font-weight="700">PE executable</text><text x="99" y="128">x86-64 (the user's</text><text x="99" y="145">own copy)</text>
+<rect x="214" y="80" width="150" height="76" rx="10" fill="#fff8c5" stroke="#d4a72c"/><text x="289" y="108" font-weight="700">Analysis</text><text x="289" y="128">pe_image · pe_imports</text><text x="289" y="145">closure</text>
+<rect x="404" y="80" width="150" height="76" rx="10" fill="#fff8c5" stroke="#d4a72c"/><text x="479" y="108" font-weight="700">Translation</text><text x="479" y="128">recomp.py</text><text x="479" y="145">x86-64 → C99</text>
+<rect x="594" y="80" width="150" height="76" rx="10" fill="#fff8c5" stroke="#d4a72c"/><text x="669" y="108" font-weight="700">Build</text><text x="669" y="128">NDK clang r28c</text><text x="669" y="145">aarch64-android21</text>
+<rect x="784" y="80" width="152" height="76" rx="10" fill="#dafbe1" stroke="#4ac26b"/><text x="860" y="108" font-weight="700">libphase0.so</text><text x="860" y="128">translated functions</text><text x="860" y="145">+ runtime (cpu_t)</text>
+</g>
+<g stroke="#57606a" stroke-width="2" fill="none" marker-end="url(#a)"><line x1="174" y1="118" x2="212" y2="118"/><line x1="364" y1="118" x2="402" y2="118"/><line x1="554" y1="118" x2="592" y2="118"/><line x1="744" y1="118" x2="782" y2="118"/></g>
+<g font-size="13" fill="#1f2328" text-anchor="middle">
+<rect x="404" y="206" width="332" height="88" rx="10" fill="#ffebe9" stroke="#ff8182"/><text x="570" y="232" font-weight="700">Guest run and harvest</text><text x="570" y="254">XR_HARVEST=1 → missing targets</text><text x="570" y="272">harvest_to_seeds.py → retranslate</text>
+<rect x="784" y="206" width="152" height="88" rx="10" fill="#ffffff" stroke="#8c959f" stroke-dasharray="5 4"/><text x="860" y="232" font-weight="700">Stops today</text><text x="860" y="254">398,596 ops</text><text x="860" y="272">0 draw calls</text>
+</g>
+<g stroke="#57606a" stroke-width="2" fill="none" marker-end="url(#a)"><path d="M860 158 L860 204"/><path d="M570 206 L570 190 L479 190 L479 158"/></g>
+<text x="24" y="318" font-size="11" fill="#57606a">Original diagram based on the repository docs. Contains no game material.</text>
+</svg>
