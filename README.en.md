@@ -11,7 +11,7 @@
 ![Target](https://img.shields.io/badge/target-aarch64--android21-informational)
 ![Content](https://img.shields.io/badge/game%20code-none-success)
 
-<!-- Optional own logo: <img src="docs/img/logo.png" width="420" alt="L2A"> -->
+<img width="740" height="320" alt="logo_d" src="https://github.com/user-attachments/assets/ed98b02d-6a29-47b7-916a-de35ad30ed38" /><div align="center">
 
 </div>
 
